@@ -1,118 +1,125 @@
 package com.interview.domain.service;
 
 import com.interview.domain.service.exception.ValidationException;
-import com.interview.config.ProductConfig;
 import com.interview.domain.service.ports.TradeProcessingService;
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
-import org.apache.commons.io.IOUtils;
-import org.apache.commons.io.LineIterator;
-import org.apache.commons.validator.GenericValidator;
-import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
-import java.nio.charset.StandardCharsets;
+import java.io.*;
 import java.util.Map;
-import java.util.Optional;
 
-@Slf4j
 @Service
+@Slf4j
 public class AbcBankTradeProcessingService implements TradeProcessingService {
-    private static final String COMMA_DELIMITER = ",";
-    private static final String CRLF = "\r\n";
 
-    private static final String[] HEADERS = {"date", "productId", "currency", "price"};
-    private static final String[] RESULT_HEADERS = {"date", "productName", "currency", "price"};
-    private static final int DATE_IDX = 0;
-    private static final int PRODUCT_ID_IDX = 1;
-    private static final String HEADERS_AS_STRING = String.join(COMMA_DELIMITER, HEADERS);
-    private static final String RESULT_HEADERS_AS_STRING = String.join(COMMA_DELIMITER, RESULT_HEADERS);
-    private static final String DATE_FORMAT = "yyyyMMdd";
+    private static final String EXPECTED_HEADER = "date,productId,currency,price";
+    private static final String OUTPUT_HEADER = "date,productName,currency,price";
     private static final String MISSING_PRODUCT_NAME = "Missing Product Name";
+    private static final int EXPECTED_COLUMN_COUNT = 4;
 
-    private final Map<Integer, String> productMap;
+    private final Map<Integer, String> productNameMap;
 
-    public AbcBankTradeProcessingService(@Qualifier(ProductConfig.PRODUCT_MAP) Map<Integer, String> productMap) {
-        this.productMap = productMap;
+    public AbcBankTradeProcessingService(Map<Integer, String> productNameMap) {
+        this.productNameMap = productNameMap;
     }
 
-    /**
-     * Parses inputStream with an incoming csv file line by line and appends results to the outgoing outputStream
-     * without storing the whole file in-memory.
-     * File needs to contain a specific header row described in {@value HEADERS} constant. If there's a problem with
-     * format of the parsed line an error is logged but processing continues.
-     *
-     * @param inputStream  trade data file in csv format
-     * @param outputStream write ready output location
-     * @throws IOException if a read or write error occurs
-     */
     @Override
     public void enrichTradeDataStream(@NonNull InputStream inputStream, @NonNull OutputStream outputStream) throws IOException {
-        try (LineIterator it = IOUtils.lineIterator(inputStream, StandardCharsets.UTF_8)) {
-            if (!HEADERS_AS_STRING.equals(it.next())) {
-                throw new ValidationException("File headers not recognized! Expected column names: %s".formatted(HEADERS_AS_STRING));
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(inputStream));
+             BufferedWriter writer = new BufferedWriter(new OutputStreamWriter(outputStream))) {
+
+            String line = reader.readLine();
+            if (line == null) {
+                return;
             }
 
-            log.info("Processing started...");
+            validateHeader(line);
+            writer.write(OUTPUT_HEADER);
+            writer.newLine();
 
-            writeToOutput(RESULT_HEADERS_AS_STRING, outputStream);
-            int lineCount = 1;
-
-            while (it.hasNext()) {
-                String line = it.next();
-                lineCount += 1;
-                log.info("Processing line {}...", lineCount);
-                String[] columnValues = line.split(COMMA_DELIMITER);
-                if (!isValidLine(columnValues, lineCount)) {
-                    continue;
-                }
-                replaceProductName(columnValues, lineCount);
-
-                writeToOutput(String.join(COMMA_DELIMITER, columnValues), outputStream);
+            while ((line = reader.readLine()) != null) {
+                processLine(line, writer);
             }
 
-            log.info("Processing finished [lineCount={}]", lineCount);
+            writer.flush();
         }
     }
 
-    private static boolean isValidLine(String[] columnValues, int lineCount) {
-        if (!(columnValues.length == HEADERS.length)) {
-            log.error("Incorrect number of columns, skipping line [lineNum={}]", lineCount);
+    private void validateHeader(String header) {
+        if (!EXPECTED_HEADER.equals(header)) {
+            throw new ValidationException("File headers not recognized!");
+        }
+    }
+
+    private void processLine(String line, BufferedWriter writer) throws IOException {
+        String[] columns = line.split(",", -1);
+
+        if (columns.length != EXPECTED_COLUMN_COUNT) {
+            log.warn("Incorrect number of columns, skipping line: {}", line);
+            return;
+        }
+
+        String date = columns[0];
+        String productId = columns[1];
+        String currency = columns[2];
+        String price = columns[3];
+
+        if (!isValidDate(date)) {
+            log.warn("Incorrect 'date' value, skipping line: {}", line);
+            return;
+        }
+
+        String productName = getProductName(productId);
+
+        writer.write(String.format("%s,%s,%s,%s", date, productName, currency, price));
+        writer.newLine();
+    }
+
+    private boolean isValidDate(String date) {
+        if (date == null || date.length() != 8) {
             return false;
         }
-        if (!isValidDate(columnValues)) {
-            log.error("Incorrect 'date' value, skipping line [value={}, lineNum={}]", columnValues[DATE_IDX], lineCount);
-            return false;
-        }
-        return true;
-    }
 
-    private static boolean isValidDate(String[] columnValues) {
-        return GenericValidator.isDate(String.valueOf(columnValues[DATE_IDX]), DATE_FORMAT, true);
-    }
-
-    private void replaceProductName(String[] columnValues, int lineNum) {
-        tryParseInt(columnValues[PRODUCT_ID_IDX])
-                .map(productMap::get)
-                .ifPresentOrElse(productName -> columnValues[PRODUCT_ID_IDX] = productName,
-                        () -> {
-                            log.error("Incorrect 'productId' value, using default [value={}, lineNum={}]", columnValues[PRODUCT_ID_IDX], lineNum);
-                            columnValues[PRODUCT_ID_IDX] = MISSING_PRODUCT_NAME;
-                        });
-    }
-
-    private static Optional<Integer> tryParseInt(String str) {
         try {
-            return Optional.of(Integer.parseInt(str));
+            Integer.parseInt(date);
+
+            // Validate YYYYMMDD format
+            int year = Integer.parseInt(date.substring(0, 4));
+            int month = Integer.parseInt(date.substring(4, 6));
+            int day = Integer.parseInt(date.substring(6, 8));
+
+            // Basic validation
+            if (year < 1900 || year > 2100) {
+                return false;
+            }
+            if (month < 1 || month > 12) {
+                return false;
+            }
+            if (day < 1 || day > 31) {
+                return false;
+            }
+
+            return true;
         } catch (NumberFormatException e) {
-            return Optional.empty();
+            return false;
         }
     }
 
-    private static void writeToOutput(String value, OutputStream outputStream) throws IOException {
-        IOUtils.write(new StringBuilder(value).append(CRLF), outputStream, StandardCharsets.UTF_8);
+    private String getProductName(String productIdStr) {
+        try {
+            Integer productId = Integer.parseInt(productIdStr);
+            String productName = productNameMap.get(productId);
+
+            if (productName == null) {
+                log.warn("Incorrect 'productId' value, using default: {}", productIdStr);
+                return MISSING_PRODUCT_NAME;
+            }
+
+            return productName;
+        } catch (NumberFormatException e) {
+            log.warn("Incorrect 'productId' value, using default: {}", productIdStr);
+            return MISSING_PRODUCT_NAME;
+        }
     }
 }

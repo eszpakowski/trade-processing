@@ -5,72 +5,36 @@ import com.interview.web.controller.dto.ResponseDTO;
 import com.interview.web.controller.exception.UnsupportedMediaTypeException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.HttpMediaTypeNotSupportedException;
-import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ControllerAdvice;
 import org.springframework.web.bind.annotation.ExceptionHandler;
-import org.springframework.web.multipart.support.MissingServletRequestPartException;
+import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 
-@Slf4j
 @ControllerAdvice
-public class GlobalExceptionHandler {
-
-    // Custom 4xx Exceptions
-    @ExceptionHandler(UnsupportedMediaTypeException.class)
-    public ResponseEntity<ResponseDTO> handleUnsupportedMediaTypeException(UnsupportedMediaTypeException ex) {
-        log.warn("UnsupportedMediaTypeException thrown:", ex);
-        return ResponseEntity
-                .status(HttpStatus.NOT_FOUND)
-                .contentType(MediaType.APPLICATION_JSON)
-                .body(new ResponseDTO(404, ex.getMessage()));
-    }
+@Slf4j
+public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 
     @ExceptionHandler(ValidationException.class)
     public ResponseEntity<ResponseDTO> handleValidationException(ValidationException ex) {
-        log.warn("ValidationException thrown:", ex);
+        log.error("Validation error occurred: {}", ex.getMessage(), ex);
         return ResponseEntity
                 .status(HttpStatus.BAD_REQUEST)
-                .contentType(MediaType.APPLICATION_JSON)
-                .body(new ResponseDTO(400, ex.getMessage()));
+                .body(new ResponseDTO(ex.getMessage()));
     }
 
-    // Standard 4xx Exceptions
-    @ExceptionHandler(IllegalArgumentException.class)
-    public ResponseEntity<ResponseDTO> handleIllegalArgumentException(IllegalArgumentException ex) {
-        log.warn("IllegalArgumentException thrown:", ex);
+    @ExceptionHandler(UnsupportedMediaTypeException.class)
+    public ResponseEntity<ResponseDTO> handleUnsupportedMediaTypeException(UnsupportedMediaTypeException ex) {
+        log.error("Unsupported media type: {}", ex.getMessage(), ex);
         return ResponseEntity
-                .status(HttpStatus.BAD_REQUEST)
-                .contentType(MediaType.APPLICATION_JSON)
-                .body(new ResponseDTO(400, ex.getMessage()));
+                .status(HttpStatus.UNSUPPORTED_MEDIA_TYPE)
+                .body(new ResponseDTO(ex.getMessage()));
     }
 
-    @ExceptionHandler(MissingServletRequestPartException.class)
-    public ResponseEntity<ResponseDTO> handleMissingServletRequestPartException(MissingServletRequestParameterException ex) {
-        log.warn("MissingServletRequestParameterException thrown:", ex);
-        return ResponseEntity
-                .status(HttpStatus.BAD_REQUEST)
-                .contentType(MediaType.APPLICATION_JSON)
-                .body(new ResponseDTO(400, ex.getMessage()));
-    }
-
-    @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
-    public ResponseEntity<ResponseDTO> handleHttpMediaTypeNotSupportedException(HttpMediaTypeNotSupportedException ex) {
-        log.warn("HttpMediaTypeNotSupportedException thrown:", ex);
-        return ResponseEntity
-                .status(HttpStatus.BAD_REQUEST)
-                .contentType(MediaType.APPLICATION_JSON)
-                .body(new ResponseDTO(400, ex.getMessage()));
-    }
-
-    // Unhandled cases
     @ExceptionHandler(Exception.class)
-    public ResponseEntity<ResponseDTO> handleOtherExceptions(Exception ex) {
+    public ResponseEntity<ResponseDTO> handleGenericException(Exception ex) {
+        log.error("Unexpected error occurred: {}", ex.getMessage(), ex);
         return ResponseEntity
                 .status(HttpStatus.INTERNAL_SERVER_ERROR)
-                .contentType(MediaType.APPLICATION_JSON)
-                .body(new ResponseDTO(500, ex.getMessage()));
+                .body(new ResponseDTO("An unexpected error occurred"));
     }
-
 }

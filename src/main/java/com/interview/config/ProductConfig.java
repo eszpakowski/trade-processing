@@ -1,48 +1,42 @@
 package com.interview.config;
 
-import lombok.extern.slf4j.Slf4j;
-import org.apache.commons.io.IOUtils;
-import org.apache.commons.io.LineIterator;
-import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.io.ClassPathResource;
 
+import java.io.BufferedReader;
 import java.io.IOException;
-import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
+import java.io.InputStreamReader;
 import java.util.HashMap;
 import java.util.Map;
-import java.util.Objects;
 
-@Slf4j
 @Configuration
 public class ProductConfig {
-    public static final String PRODUCT_MAP = "productIdToProductNameMap";
-
-    private static final String PRODUCT_CSV = "product.csv";
-    private static final String COMMA_DELIMITER = ",";
 
     @Bean
-    @Qualifier(PRODUCT_MAP)
     public Map<Integer, String> productNameMap() throws IOException {
-        var result = new HashMap<Integer, String>();
+        Map<Integer, String> productMap = new HashMap<>();
+        ClassPathResource resource = new ClassPathResource("product.csv");
 
-        ClassLoader classLoader = getClass().getClassLoader();
-        InputStream resourceAsStream = Objects.requireNonNull(classLoader.getResourceAsStream(PRODUCT_CSV));
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(resource.getInputStream()))) {
+            String line;
+            boolean firstLine = true;
 
-        try (LineIterator it = IOUtils.lineIterator(resourceAsStream, StandardCharsets.UTF_8)) {
-            it.next(); // skip header
+            while ((line = reader.readLine()) != null) {
+                if (firstLine) {
+                    firstLine = false;
+                    continue;
+                }
 
-            log.info("Populating productName map...");
-            while (it.hasNext()) {
-                String line = it.next();
-                String[] columnValues = line.split(COMMA_DELIMITER);
-                result.put(Integer.valueOf(columnValues[0]), columnValues[1]);
+                String[] parts = line.split(",", 2);
+                if (parts.length == 2) {
+                    Integer productId = Integer.parseInt(parts[0]);
+                    String productName = parts[1];
+                    productMap.put(productId, productName);
+                }
             }
-
-            log.info("productName map populated [size={}]", result.size());
         }
 
-        return result;
+        return productMap;
     }
 }
